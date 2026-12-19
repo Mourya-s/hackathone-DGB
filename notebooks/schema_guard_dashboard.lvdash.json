@@ -21,6 +21,11 @@
       "query": "SELECT run_id, table_name, check_name, passed, failed_rows, checked_ts FROM mourya_s.schema_guard.dq_results ORDER BY checked_ts DESC"
     },
     {
+      "name": "ds_dq_pass_count",
+      "displayName": "DQ Pass/Fail Counts",
+      "query": "SELECT check_name, passed, COUNT(*) AS check_count FROM mourya_s.schema_guard.dq_results GROUP BY check_name, passed ORDER BY check_name"
+    },
+    {
       "name": "ds_quarantine",
       "displayName": "Quarantine Volume",
       "query": "SELECT source_table, rejection_reason, check_name, COUNT(*) AS quarantined_rows FROM mourya_s.banking.quarantine GROUP BY source_table, rejection_reason, check_name ORDER BY quarantined_rows DESC"
@@ -34,6 +39,16 @@
       "name": "ds_incident_feed",
       "displayName": "Incident Feed",
       "query": "SELECT incident_id, changed_table, priority, status, LEFT(narrative, 200) AS narrative_preview, created_ts FROM mourya_s.schema_guard.impact_reports ORDER BY created_ts DESC"
+    },
+    {
+      "name": "ds_priority_count",
+      "displayName": "Incidents by Priority",
+      "query": "SELECT priority, COUNT(*) AS incident_count FROM mourya_s.schema_guard.impact_reports GROUP BY priority ORDER BY priority"
+    },
+    {
+      "name": "ds_table_counts",
+      "displayName": "Table Counts Summary",
+      "query": "SELECT (SELECT COUNT(*) FROM mourya_s.schema_guard.schema_registry) AS tables_tracked, (SELECT COUNT(*) FROM mourya_s.schema_guard.impact_reports WHERE status = 'OPEN') AS open_incidents, (SELECT COUNT(*) FROM mourya_s.banking.quarantine) AS total_quarantined_rows, (SELECT COALESCE(SUM(CASE WHEN passed THEN 0 ELSE 1 END), 0) FROM mourya_s.schema_guard.dq_results) AS dq_failures"
     }
   ],
   "pages": [
@@ -41,6 +56,174 @@
       "name": "page_main",
       "displayName": "Schema Guard Overview",
       "layout": [
+        {
+          "widget": {
+            "name": "w_kpi_tables",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_table_counts",
+                  "fields": [
+                    {
+                      "name": "tables_tracked",
+                      "expression": "`tables_tracked`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "tables_tracked",
+                  "displayName": "Tables Tracked",
+                  "format": {
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "title": "Tables Tracked",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "w_kpi_open",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_table_counts",
+                  "fields": [
+                    {
+                      "name": "open_incidents",
+                      "expression": "`open_incidents`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "open_incidents",
+                  "displayName": "Open Incidents",
+                  "format": {
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "title": "Open Incidents",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "w_kpi_quarantine",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_table_counts",
+                  "fields": [
+                    {
+                      "name": "total_quarantined_rows",
+                      "expression": "`total_quarantined_rows`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "total_quarantined_rows",
+                  "displayName": "Quarantined Rows",
+                  "format": {
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "title": "Quarantined Rows (Total)",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "w_kpi_dq_failures",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_table_counts",
+                  "fields": [
+                    {
+                      "name": "dq_failures",
+                      "expression": "`dq_failures`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "dq_failures",
+                  "displayName": "DQ Check Failures",
+                  "format": {
+                    "type": "number-plain"
+                  }
+                }
+              },
+              "frame": {
+                "title": "DQ Check Failures (All Time)",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
         {
           "widget": {
             "name": "w_pipeline_health",
@@ -101,8 +284,61 @@
           },
           "position": {
             "x": 0,
-            "y": 0,
-            "width": 3,
+            "y": 3,
+            "width": 4,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_priority_pie",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_priority_count",
+                  "fields": [
+                    {
+                      "name": "priority",
+                      "expression": "`priority`"
+                    },
+                    {
+                      "name": "incident_count",
+                      "expression": "`incident_count`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "incident_count",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Incidents"
+                },
+                "color": {
+                  "fieldName": "priority",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Priority"
+                }
+              },
+              "frame": {
+                "title": "Incidents by Priority",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 3,
+            "width": 4,
             "height": 6
           }
         },
@@ -165,9 +401,9 @@
             }
           },
           "position": {
-            "x": 3,
-            "y": 0,
-            "width": 3,
+            "x": 0,
+            "y": 9,
+            "width": 4,
             "height": 6
           }
         },
@@ -246,29 +482,21 @@
             }
           },
           "position": {
-            "x": 0,
-            "y": 6,
-            "width": 6,
+            "x": 4,
+            "y": 9,
+            "width": 4,
             "height": 6
           }
         },
         {
           "widget": {
-            "name": "w_dq_trends",
+            "name": "w_dq_pass_bar",
             "queries": [
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "ds_dq_trends",
+                  "datasetName": "ds_dq_pass_count",
                   "fields": [
-                    {
-                      "name": "run_id",
-                      "expression": "`run_id`"
-                    },
-                    {
-                      "name": "table_name",
-                      "expression": "`table_name`"
-                    },
                     {
                       "name": "check_name",
                       "expression": "`check_name`"
@@ -278,12 +506,8 @@
                       "expression": "`passed`"
                     },
                     {
-                      "name": "failed_rows",
-                      "expression": "`failed_rows`"
-                    },
-                    {
-                      "name": "checked_ts",
-                      "expression": "`checked_ts`"
+                      "name": "check_count",
+                      "expression": "`check_count`"
                     }
                   ]
                 }
@@ -291,47 +515,46 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "table",
+              "widgetType": "bar",
               "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "table_name",
-                    "displayName": "Table"
+                "x": {
+                  "fieldName": "check_name",
+                  "scale": {
+                    "type": "categorical"
                   },
-                  {
-                    "fieldName": "check_name",
-                    "displayName": "Check"
+                  "displayName": "Check"
+                },
+                "y": {
+                  "fieldName": "check_count",
+                  "scale": {
+                    "type": "quantitative"
                   },
-                  {
-                    "fieldName": "passed",
-                    "displayName": "Passed"
+                  "displayName": "Count"
+                },
+                "color": {
+                  "fieldName": "passed",
+                  "scale": {
+                    "type": "categorical"
                   },
-                  {
-                    "fieldName": "failed_rows",
-                    "displayName": "Failed Rows"
-                  },
-                  {
-                    "fieldName": "checked_ts",
-                    "displayName": "Checked At"
-                  }
-                ]
+                  "displayName": "Passed"
+                }
               },
               "frame": {
-                "title": "4. Data Quality Trends",
+                "title": "4. Data Quality: Pass/Fail by Check",
                 "showTitle": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 12,
-            "width": 3,
+            "y": 15,
+            "width": 4,
             "height": 6
           }
         },
         {
           "widget": {
-            "name": "w_quarantine",
+            "name": "w_quarantine_bar",
             "queries": [
               {
                 "name": "main_query",
@@ -347,10 +570,6 @@
                       "expression": "`rejection_reason`"
                     },
                     {
-                      "name": "check_name",
-                      "expression": "`check_name`"
-                    },
-                    {
                       "name": "quarantined_rows",
                       "expression": "`quarantined_rows`"
                     }
@@ -364,14 +583,23 @@
               "encodings": {
                 "x": {
                   "fieldName": "source_table",
+                  "scale": {
+                    "type": "categorical"
+                  },
                   "displayName": "Table"
                 },
                 "y": {
                   "fieldName": "quarantined_rows",
+                  "scale": {
+                    "type": "quantitative"
+                  },
                   "displayName": "Quarantined Rows"
                 },
                 "color": {
                   "fieldName": "rejection_reason",
+                  "scale": {
+                    "type": "categorical"
+                  },
                   "displayName": "Reason"
                 }
               },
@@ -382,15 +610,15 @@
             }
           },
           "position": {
-            "x": 3,
-            "y": 12,
-            "width": 3,
+            "x": 4,
+            "y": 15,
+            "width": 4,
             "height": 6
           }
         },
         {
           "widget": {
-            "name": "w_anomaly",
+            "name": "w_anomaly_bar",
             "queries": [
               {
                 "name": "main_query",
@@ -419,37 +647,33 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "table",
+              "widgetType": "bar",
               "encodings": {
-                "columns": [
-                  {
-                    "fieldName": "table_name",
-                    "displayName": "Table"
+                "x": {
+                  "fieldName": "table_name",
+                  "scale": {
+                    "type": "categorical"
                   },
-                  {
-                    "fieldName": "anomaly_score",
-                    "displayName": "Anomaly Score"
+                  "displayName": "Table"
+                },
+                "y": {
+                  "fieldName": "anomaly_score",
+                  "scale": {
+                    "type": "quantitative"
                   },
-                  {
-                    "fieldName": "method",
-                    "displayName": "Method"
-                  },
-                  {
-                    "fieldName": "scored_ts",
-                    "displayName": "Scored At"
-                  }
-                ]
+                  "displayName": "Anomaly Score"
+                }
               },
               "frame": {
-                "title": "5. Anomaly & Risk Scores",
+                "title": "5. Anomaly Scores by Table",
                 "showTitle": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 18,
-            "width": 3,
+            "y": 21,
+            "width": 4,
             "height": 6
           }
         },
@@ -524,13 +748,14 @@
             }
           },
           "position": {
-            "x": 3,
-            "y": 18,
-            "width": 3,
+            "x": 4,
+            "y": 21,
+            "width": 4,
             "height": 6
           }
         }
-      ]
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
     }
   ]
 }
