@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hackathon-tool"
+version = "0.1.0"
+description = "Hackathon data engineering solution (starter template)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+# Keep runtime dependencies minimal: every extra package has to install on the
+# Databricks cluster too. Standard library only for now.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+hackathon-tool = "hackathon_tool.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

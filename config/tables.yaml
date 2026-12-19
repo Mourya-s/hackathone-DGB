@@ -1,0 +1,70 @@
+# Schema Guard — registered tables, criticality, SLA, lineage fallback.
+# Catalog/schema layout matches planning/plan (2).md Section 0.1.
+
+catalog: mourya_s
+business_schema: banking
+metadata_schema: schema_guard
+
+# Columns added by the pipeline itself, never by the source system.
+# Excluded from schema fingerprinting (plan Section 4.1, rule 4).
+audit_columns:
+  - _ingestion_ts
+  - _source_file
+  - _batch_id
+  - _version
+  - _ingestion_date
+
+# Tables tracked by Schema Guard: layer drives criticality weight in impact scoring.
+tables:
+  - name: mourya_s.banking.bronze_accounts
+    layer: bronze
+    source_format: csv
+    freshness_sla_minutes: 60
+  - name: mourya_s.banking.bronze_transactions
+    layer: bronze
+    source_format: delta
+    freshness_sla_minutes: 30
+  - name: mourya_s.banking.bronze_partners
+    layer: bronze
+    source_format: json
+    freshness_sla_minutes: 120
+  - name: mourya_s.banking.silver_accounts
+    layer: silver
+    freshness_sla_minutes: 90
+  - name: mourya_s.banking.silver_transactions
+    layer: silver
+    freshness_sla_minutes: 60
+  - name: mourya_s.banking.silver_partners
+    layer: silver
+    freshness_sla_minutes: 150
+  - name: mourya_s.banking.gold_customer_360
+    layer: gold
+    freshness_sla_minutes: 180
+  - name: mourya_s.banking.gold_daily_txn_summary
+    layer: gold
+    freshness_sla_minutes: 120
+  - name: mourya_s.banking.gold_risk_exposure
+    layer: gold
+    freshness_sla_minutes: 120
+
+# Fallback lineage edges, used only if system.access.table_lineage has no rows yet
+# for our tables (plan Section 4.3.3). detection_mode=STATIC_CONFIG, confidence=0.99.
+static_dependency_map:
+  - source: mourya_s.banking.bronze_accounts
+    target: mourya_s.banking.silver_accounts
+  - source: mourya_s.banking.bronze_transactions
+    target: mourya_s.banking.silver_transactions
+  - source: mourya_s.banking.bronze_partners
+    target: mourya_s.banking.silver_partners
+  - source: mourya_s.banking.silver_accounts
+    target: mourya_s.banking.gold_customer_360
+  - source: mourya_s.banking.silver_transactions
+    target: mourya_s.banking.gold_customer_360
+  - source: mourya_s.banking.silver_transactions
+    target: mourya_s.banking.gold_daily_txn_summary
+  - source: mourya_s.banking.silver_transactions
+    target: mourya_s.banking.gold_risk_exposure
+  - source: mourya_s.banking.silver_partners
+    target: mourya_s.banking.gold_risk_exposure
+  - source: mourya_s.banking.silver_accounts
+    target: mourya_s.banking.gold_risk_exposure

@@ -1,0 +1,47 @@
+# Data quality rule definitions + thresholds (plan Section 4.6).
+# Each check maps to one pure function: check(df) -> CheckResult.
+
+rules:
+  silver_accounts:
+    - check_name: schema
+      critical_columns: [account_id, customer_name, account_type, balance, currency, open_date, status]
+    - check_name: completeness
+      column: account_id
+      max_null_rate: 0.0
+    - check_name: uniqueness
+      business_key: [account_id]
+    - check_name: validity
+      column: balance
+      rule: ">= 0"
+    - check_name: validity
+      column: open_date
+      rule: valid_date
+
+  silver_transactions:
+    - check_name: schema
+      critical_columns: [txn_id, account_id, amount, currency, txn_type, timestamp, channel]
+    - check_name: completeness
+      column: txn_id
+      max_null_rate: 0.0
+    - check_name: uniqueness
+      business_key: [txn_id]
+    - check_name: validity
+      column: currency
+      rule: iso4217
+    - check_name: freshness
+      column: _ingestion_ts
+      max_age_minutes: 60
+
+  silver_partners:
+    - check_name: schema
+      critical_columns: [partner_id]
+    - check_name: completeness
+      column: partner_id
+      max_null_rate: 0.0
+    - check_name: uniqueness
+      business_key: [partner_id]
+
+reconciliation:
+  # bronze_rows == silver_rows + quarantine_rows, asserted after every silver run.
+  enforced: true
+  block_gold_on_failure: true
