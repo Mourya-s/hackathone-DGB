@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from src.pipelines.bronze_ingest import compute_batch_id
+from pipelines.bronze_ingest import compute_batch_id
 
 
 def test_same_file_size_day_gives_same_batch_id():

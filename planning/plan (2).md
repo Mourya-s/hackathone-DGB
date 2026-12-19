@@ -290,7 +290,7 @@ def diff_schemas(old: StructType, new: StructType) -> list[ColumnChange]:
 
 - **Fast path:** hash equality → `NO_CHANGE`, one row to `schema_history`, done.
 - On mismatch: ADDED (in new not old), DROPPED (in old not new), TYPE_CHANGE (same name, different canonical type string).
-- **Rename heuristic:** for each DROPPED column, find the best-matching ADDED column by `Levenshtein.ratio(name_old, name_new)`; flag PROBABLE_RENAME if ratio > 0.8 AND type equality. Confidence = the ratio. Always labeled `probable` — human confirms. (Damerau-Levenshtein is fine; if `python-Levenshtein` is unavailable, fall back to `difflib.SequenceMatcher.ratio()` — preinstalled, no install needed.)
+- **Rename heuristic:** for each DROPPED column, find the best-matching ADDED column by `difflib.SequenceMatcher.ratio(name_old, name_new)` (preinstalled, no install needed); flag PROBABLE_RENAME if ratio > 0.45 AND type equality. Confidence = the ratio. Always labeled `probable` — human confirms. **v3 recalibration**: the plan's own named fault scenarios (`txn_id`→`transaction_id` = 0.50, `fee`→`fee_amount` = 0.46) never clear a 0.8 bar with `SequenceMatcher`, so the threshold is 0.45 instead — verified to still exclude unrelated pairs like `account_id`/`risk_tier` (0.21) and `account_id`/`balance` (0.24) in `tests/test_detector.py`.
 - **REORDERED:** ordinal changed but name set identical — informational only, severity weight 0.
 
 **Verify:** unit test with the fault-injection scenarios from Section 10 (`txn_id→transaction_id`, `fee→fee_amount`, `decimal(10,2)→decimal(12,2)`), asserting expected `ColumnChange` tuples.

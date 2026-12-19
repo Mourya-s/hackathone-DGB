@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from src.pipelines.dq_gates import CheckResult
+from pipelines.dq_gates import CheckResult
 
 
 def test_check_result_is_a_plain_dataclass():

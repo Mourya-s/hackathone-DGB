@@ -25,7 +25,7 @@ Live tracker for the hackathon build. Update after each work package. Time budge
 |---|---------|--------|-------|
 | WP1 | Scaffolding + synthetic data + metadata DDL | DONE | See below |
 | WP2 | Medallion happy path (bronze/silver/gold, DQ gates, idempotency) | DONE | See below |
-| WP3 | Fingerprint + change detector + metadata store | NOT STARTED | |
+| WP3 | Fingerprint + change detector + metadata store | DONE | See below |
 | WP4 | Lineage (system tables) + impact/blast radius | NOT STARTED | |
 | WP5 | Risk scoring + narrator (template + pluggable AI) + orchestrator | NOT STARTED | |
 | WP6 | Fault injection + demo notebook + dashboard queries + alert | NOT STARTED | |
@@ -70,10 +70,23 @@ Same applies to `databricks fs cp` — use `/Volumes/...` paths directly (not `d
 4. **Notebook path resolution**: `os.getcwd()` inside a Databricks notebook job does not reflect the workspace file tree the way a local script would assume. Fixed both notebooks to derive the project root from `dbutils.notebook.entry_point...notebookPath()` instead.
 5. **`dbutils.fs.cp("file:...", ...)`** is blocked for this account (`INSUFFICIENT_PERMISSIONS` on the `file:` scheme) — same restriction as the CLI's `dbfs:` scheme issue from WP1. Fixed by having `generate_data.py` write directly to the Volume path (`--out-dir /Volumes/...`) instead of generating locally then copying.
 
+### WP3 detail — verified live by scanning the real Bronze/Silver/Gold tables twice
+
+- Built `src/schema_guard/fingerprint.py` (pure, no Spark import at module load — SHA-256 over canonical schema JSON, column-order-insensitive, audit-columns excluded, recursive struct/array/map normalization).
+- Built `src/schema_guard/detector.py` (pure `diff_schemas`: TYPE_CHANGE, ADDED, DROPPED, PROBABLE_RENAME via `difflib.SequenceMatcher`, REORDERED).
+- Built `src/schema_guard/metadata_store.py` (idempotent MERGE into `schema_registry`/`schema_history`/`column_metadata`) and `src/schema_guard/scan.py` (orchestration: fingerprint → fast-path hash check → diff → persist).
+- **16 unit tests, all passing**, covering exactly the fault scenarios the plan names (`tests/test_fingerprint.py`, `tests/test_detector.py`): reorder-insensitivity, nested-type changes, audit-column exclusion, `txn_id`→`transaction_id` rename, `fee`→`fee_amount` rename (matching `data/generate_data.py`'s v1→v2 partner schema), decimal precision TYPE_CHANGE, ADDED/DROPPED without false rename matches.
+- **Real bug found in the plan itself, not just the code**: the plan specified a rename-similarity threshold of `> 0.8`, but its own two named test scenarios score 0.50 (`txn_id`/`transaction_id`) and 0.46 (`fee`/`fee_amount`) with `difflib.SequenceMatcher` — neither would ever be flagged as a rename at that threshold. Recalibrated to `0.45` (still well clear of unrelated pairs like `account_id`/`risk_tier` at 0.21); `planning/plan (2).md` Section 4.2 updated to document this.
+- **Live verification performed** by submitting `notebooks/03_schema_guard_scan_test.py` (a WP3-only verification harness, not the final demo notebook) twice via Jobs API against all 9 real Bronze/Silver/Gold tables:
+  - First run: all 9 tables correctly recorded as `NEW`, `schema_version=1`, `change_type=INITIAL` in `schema_registry`/`schema_history`.
+  - Second run (no schema change in between): `schema_registry.status` flipped `NEW→OK` for all 9 tables, but `schema_history` stayed at exactly 9 rows — the fast hash-equality path correctly skipped writing a redundant history row. This proves the `NO_CHANGE` short-circuit works against real Unity Catalog schemas, not just the pure unit tests.
+  - `column_metadata` spot-checked for `silver_accounts`: all 11 columns present with correct ordinals, types, and audit columns included (for reference) even though excluded from the hash.
+
 ## Blockers / open questions
 
 - None currently blocking. Quarantine/dq_results/audit_log accumulate across re-runs by design (see WP2 known limitation above) — remember to truncate before the final demo rehearsal if the pipeline gets re-run again before then.
+- SQL warehouse auto-stops after 5 min idle; a query right after an idle period returns `PENDING` while it restarts — retry after a short wait rather than treating it as a failure.
 
 ## Next action
 
-Start WP3: Fingerprint + change detector + metadata store — `src/schema_guard/fingerprint.py`, `detector.py`, `metadata_store.py`, unit tests. Verify: reorder-insensitive hash test passes; fault scenarios (`txn_id`→`transaction_id`, `fee`→`fee_amount`, decimal precision change) diff correctly.
+Start WP4: Lineage (system.access.table_lineage primary, static config fallback) + impact analysis (BFS blast radius + severity scoring). Verify: dependency_map populated from real system lineage after the happy-path pipeline has run; blast radius matches asserted hops against the static config graph in `config/tables.yaml`.
