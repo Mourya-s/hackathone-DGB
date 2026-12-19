@@ -28,7 +28,7 @@ Live tracker for the hackathon build. Update after each work package. Time budge
 | WP3 | Fingerprint + change detector + metadata store | DONE | See below |
 | WP4 | Lineage (system tables) + impact/blast radius | DONE | See below |
 | WP5 | Risk scoring + narrator (template + pluggable AI) + orchestrator | DONE | See below |
-| WP6 | Fault injection + demo notebook + dashboard queries + alert | NOT STARTED | |
+| WP6 | Fault injection + demo notebook + published dashboard + alert + AutoFix | DONE | See below |
 | WP7 | Evidence, docs, rehearsal | NOT STARTED | |
 
 ### WP1 detail — verified live against the workspace, not just written
@@ -112,13 +112,50 @@ Built per [[conversation guidance]]: lightweight, reuses every existing module (
 - **42 unit tests passing** (5 new for anomaly, 8 new for narrator — including template-default-is-first-class, AI-failure-falls-back-to-template, and literal `EVIDENCE NOT FOUND` on missing evidence).
 - **Live verification performed**: registered a clean baseline for `silver_accounts` (via `03_schema_guard_scan_test`), then ran `notebooks/05_guard_run_test.py` which injects a real `ALTER TABLE ADD COLUMN risk_flag`, calls `guard.run()` with no `job_id` and no `model_config`, and reverts the column afterward. Confirmed in `mourya_s.schema_guard.impact_reports`: `change_type=ADDED`, lineage correctly falls back to `STATIC_CONFIG` with both downstream Gold tables at 1 hop/HIGH severity, `impact_score=0.38`, `anomaly_score=0.5` (correct neutral value), `risk_score=0.41` (`0.6*0.5 + 0.3*0.38 + 0.1*0 = 0.41`, exact formula match), `priority=P2`, narrative fully grounded and cites every field, `narration_source=template` (no AI connected, as expected). Table confirmed reverted to its original schema afterward (`DESCRIBE TABLE` shows no `risk_flag`).
 
+### WP6 detail — full banking demo, published dashboard + alert, human-in-the-loop AutoFix
+
+Built per the hackathon conversation's priorities: one complete demo (detect → impact → suggest fix → approve → safely apply → validate), the DQ pipeline kept strictly separate/untouched, every module reused rather than duplicated, everything verified against the live workspace, STATUS.md updated. No Genie credits used — not needed, work was sequential/tightly coupled enough to do directly.
+
+**New modules:**
+- `src/jobs/inject_fault.py` — reversible `txn_id`↔`transaction_id` rename on the live Volume source CSVs (`inject`/`revert`, both idempotent — re-running either is a safe no-op) plus a local-file variant (`inject_local`/`revert_local`) used for fast iteration without touching the cluster.
+- `src/schema_guard/autofix.py` — human-in-the-loop AutoFix, deliberately narrow scope:
+  - Only triggers conceptually on a `PROBABLE_RENAME` (the one change type with an obvious one-line code fix).
+  - `find_candidate_files()` scans **only** `.py` files under `src/pipelines/` — never `schema_guard/` or anywhere else, so a column name appearing in a test fixture or docstring is never touched.
+  - `build_fix_preview()` rewrites **only quoted string-literal occurrences** (`"txn_id"`, `'txn_id'`) of the old column name — a bare Python identifier use is deliberately left alone, since that's a different, riskier kind of edit this tool does not attempt.
+  - `apply_fix_to_branch()` **refuses to run on a dirty working tree** and always creates a brand-new git branch, applies the edit there, commits, and returns to the original branch — the current checkout is never touched. Verified by a unit test that byte-compares the working tree file before/after.
+  - `validate_fix()` runs the full pytest suite against the branch via a `git worktree` (never disturbing the current working tree), then removes the worktree.
+  - **No automatic merge, ever.** The branch is left for a human to review and merge themselves.
+- `src/schema_guard/approval.py` — a Databricks notebook widget gate defaulting to `REJECT`; a human must explicitly set it to `APPROVE`. Every decision (either way) is written to `audit_log`.
+- `src/jobs/run_autofix_apply.py` — runs **locally** (not inside Databricks — see note below), reads the most recent `AUTOFIX_DECISION` for a given incident_id from the live `audit_log`, and refuses to apply anything unless that decision was `APPROVED`. This is what actually calls `apply_fix_to_branch`/`validate_fix`.
+
+**Why the apply step runs locally, not inside the notebook:** the synced Databricks Workspace folder (`/Users/.../schema_guard`) is a plain directory, not a git-backed Databricks Repo (confirmed via `databricks workspace get-status` — `object_type: DIRECTORY`), so there is no git history to branch from inside Databricks. The demo notebook does detect → analyze → preview → capture the human's decision (writes to `audit_log`); the actual git-branch-and-validate step runs here, against the real repo, the same way a human would review a generated diff before it becomes a PR — this was an explicit, asked-for design choice, not a workaround.
+
+- `notebooks/06_schema_guard_demo.py` — the single complete demo: inject → run the DQ pipeline (untouched, just observed) → `guard.run()` detects and scores the incident → preview the fix → approval widget → (local apply, see above) → revert → full audit trail query at the end.
+- `notebooks/07_dashboard_queries.sql` — the 6 panel queries from the plan plus a freshness-alert source query, each verified to return non-empty rows against live data **before** being wired into the actual dashboard (per the plan's own guidance).
+
+**Published, real artifacts (not just queries) in the live workspace:**
+- A **Databricks Lakeview dashboard**, "Schema Guard Overview" (`dashboard_id=01f1fb80fe6c192db938a7d7c3a17936`), created via `databricks lakeview create` + `databricks lakeview publish`, with 7 datasets and 7 widgets (table/bar) across all 6 plan panels, at `/Users/mourya.s@diggibyte.com/Schema Guard Overview.lvdash.json`.
+- A **live, unpaused SQL Alert** ("Schema Guard - Freshness SLA Breach", `id=3902531701029214`) via `databricks alerts-v2 create-alert`, evaluating every 15 minutes, firing when any Bronze table's `_ingestion_ts` is older than its `freshness_sla_minutes` from `config/tables.yaml`.
+
+**Real bugs found and fixed by actually running the full demo (not caught by code review):**
+1. `guard.run()` returning `None` (when no change is detected against the current baseline) crashed every subsequent notebook cell, which assumed a result unconditionally. Fixed with an explicit `dbutils.notebook.exit(...)` early-stop and a clear message about why.
+2. **Bronze accumulation across repeated test cycles**: Bronze is intentionally append-only with `mergeSchema=true` (correct design — Bronze should never lose raw history). But repeatedly injecting/reverting the same fault across multiple rapid test runs, *without* resetting the table between cycles, caused `bronze_transactions` to accumulate **both** `txn_id` and `transaction_id` columns simultaneously (confirmed by inspecting `_batch_id` values — the same source file had been ingested twice, once under each column name). This silently broke later `guard.run()` scans (seeing `NO_CHANGE` against an already-contaminated schema) and even broke the DQ pipeline itself (`UNRESOLVED_COLUMN` on `txn_id`, since by then the live Volume file had reverted but Bronze's schema hadn't). Root-caused by querying `_batch_id`/`_source_file` directly rather than guessing from the CLI's `databricks fs cat` output, which also turned out to be unreliable for catching the live state mid-flight. **Resolved** by: (a) a full `DROP TABLE`/`TRUNCATE` reset of every table and metadata table, and (b) switching from `databricks jobs submit --no-wait` + manual polling to synchronous (blocking) `databricks jobs submit` calls for the rehearsal sequence, so overlapping test runs can no longer race each other.
+3. (Minor, same class) `databricks fs cat`/`databricks fs ls` against a Volume can lag behind the table's actual current content during rapid iteration — when in doubt, verify via a live SQL query (`read_files(...)` or `DESCRIBE TABLE`) instead of the CLI file-read commands.
+
+**Live verification performed, both branches of the approval gate exercised:**
+- **REJECT path** (`databricks jobs submit` with default widget value): fault injected, `bronze_transactions` scanned, a real incident created (`impact_score=0.42`, `risk_score=0.43`, `priority=P2`), `AUTOFIX_DECISION=REJECTED` recorded in `audit_log`. Confirmed no git branch was created and the Volume file was correctly reverted by the notebook's own cleanup step.
+- **APPROVE path** (`databricks jobs submit` with `base_parameters: {"autofix_decision": "APPROVE"}` — confirmed this genuinely overrides the notebook widget's default): same incident flow, `AUTOFIX_DECISION=APPROVED` recorded. Then ran `src/jobs/run_autofix_apply.py --incident-id <id>` **locally**: it read the `APPROVED` decision from the live `audit_log`, created branch `autofix/SG-20261219-6259a501-txn_id-rename`, committed a 3-line diff (exactly the 3 genuine `"txn_id"` string-literal column references in `silver_transform.py` — correctly leaving the unrelated `"duplicate txn_id"` log-message string untouched), ran the full 50-test suite against that branch (all passed), and recorded `AUTOFIX_APPLIED, outcome=SUCCESS` back to `audit_log`. Confirmed `master` was byte-identical before and after (`git diff master` on `silver_transform.py` shows no changes) and the branch was never merged.
+- Also tested the refusal path directly: running `run_autofix_apply.py` against the earlier `REJECTED` incident correctly printed "No APPROVED decision found... refusing to apply anything" and did not touch git at all.
+
 ## Blockers / open questions
 
-- None currently blocking. Quarantine/dq_results/audit_log/impact_reports/anomaly_scores accumulate across re-runs by design (append-only or test-residue) — truncated again after WP5 testing; remember this before the final demo rehearsal if the pipeline gets re-run again before then.
+- None currently blocking. All tables/metadata reset to a clean state after WP6 testing (one real incident + its AutoFix branch kept as evidence — see below).
 - SQL warehouse auto-stops after 5 min idle; a query right after an idle period returns `PENDING` while it restarts — retry after a short wait rather than treating it as a failure.
 - Confirmed (not just suspected): this workspace account lacks `USE SCHEMA` on `system.access` — the demo's lineage will visibly run in `STATIC_CONFIG` mode. This is a known, pre-mitigated risk per the plan, not a new problem.
-- `silver_accounts.schema_history` intentionally still has a version-2 `ADDED risk_flag` row from WP5 testing, even though the live table has since reverted to version-1's schema — this is accurate historical evidence (a real change was detected, then reverted), not corrupted state. `schema_registry`'s hash correctly points back to version 1.
+- **Important for any future rehearsal**: always run the setup → happy-path → demo sequence with *synchronous* (blocking) `databricks jobs submit` calls, one at a time, never `--no-wait` with manual polling for anything that touches Bronze. Verify Volume file state via a SQL query, not `databricks fs cat`, which can lag.
+- The git branch `autofix/SG-20261219-6259a501-txn_id-rename` is intentionally still present in the local repo as real evidence of the human-in-the-loop AutoFix flow — not merged, not deleted. Delete it manually once no longer needed for the submission (`git branch -D autofix/SG-20261219-6259a501-txn_id-rename`).
+- The published dashboard and alert are real, live, billable workspace objects (dashboard_id `01f1fb80fe6c192db938a7d7c3a17936`, alert id `3902531701029214`) — they will keep evaluating/consuming warehouse time until deleted or the workspace access window ends at 3:30 PM IST.
 
 ## Next action
 
-Start WP6: fault injection script (`inject_fault.py`, reversible via `--revert`) + the final demo notebook (`03_schema_guard_demo.ipynb` per the plan's naming, or renumbered to fit the existing `0N_` sequence) + DBSQL dashboard queries + a freshness SQL alert. Verify: fault injected → detected → blast radius → narrative → dry-run approval, all in one rehearsed pass; all dashboard panels non-empty.
+Start WP7: README, `docs/demo_script.md`, screenshots/evidence into `docs/test_evidence.md`, a full timed rehearsal (including the fallback static-config-mode rehearsal, already proven live), and final export of code/evidence before the 3:30 PM IST submission cutoff.
