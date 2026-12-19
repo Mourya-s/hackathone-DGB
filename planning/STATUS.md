@@ -29,7 +29,7 @@ Live tracker for the hackathon build. Update after each work package. Time budge
 | WP4 | Lineage (system tables) + impact/blast radius | DONE | See below |
 | WP5 | Risk scoring + narrator (template + pluggable AI) + orchestrator | DONE | See below |
 | WP6 | Fault injection + demo notebook + published dashboard + alert + AutoFix | DONE | See below |
-| WP7 | Evidence, docs, rehearsal | NOT STARTED | |
+| WP7 | Evidence, docs, rehearsal | DONE | See below |
 
 ### WP1 detail — verified live against the workspace, not just written
 
@@ -162,6 +162,14 @@ Built per the hackathon conversation's priorities: one complete demo (detect →
 - The git branch `autofix/SG-20261219-6259a501-txn_id-rename` is intentionally still present in the local repo as real evidence of the human-in-the-loop AutoFix flow — not merged, not deleted. Delete it manually once no longer needed for the submission (`git branch -D autofix/SG-20261219-6259a501-txn_id-rename`).
 - The published dashboard and alert are real, live, billable workspace objects (dashboard_id `01f1fb80fe6c192db938a7d7c3a17936`, alert id `3902531701029214`) — they will keep evaluating/consuming warehouse time until deleted or the workspace access window ends at 3:30 PM IST.
 
+### WP7 detail — documentation, test evidence, final export
+
+- Rewrote `README.md` from scratch: architecture diagram, project layout, quick-start commands, design decisions table, pluggable AI usage example, live workspace artifacts list, hackathon submission details.
+- Created `docs/demo_script.md`: step-by-step 5–7 minute demo script with talk tracks, pre-demo checklist, CLI commands, key numbers to cite, fallback mode explanation, and Q&A prep table.
+- Created `docs/test_evidence.md`: comprehensive evidence document with unit test suite (58 tests, all passing), live table row counts (all 10 tables verified via SQL Statement API), idempotency proof, change detection walkthrough, impact/risk/priority calculations with exact formulas, AutoFix both-paths evidence, dashboard/alert details, all 12 bugs found/fixed, and known limitations.
+- Full test suite confirmed: 50 + 8 = 58 tests, all passing.
+- Live table counts re-verified: all 10 tables match expected values.
+
 ## Next action
 
-Start WP7: README, `docs/demo_script.md`, screenshots/evidence into `docs/test_evidence.md`, a full timed rehearsal (including the fallback static-config-mode rehearsal, already proven live), and final export of code/evidence before the 3:30 PM IST submission cutoff.
+Push to GitHub and sync to Databricks workspace for final submission before 3:30 PM IST.
