@@ -364,7 +364,7 @@ severity per downstream table: 1 hop + direct column hit -> HIGH;
   2 hops -> MEDIUM; >=3 hops -> LOW (cap the demo graph to 3 hops)
 ```
 
-**Verify:** with the static config graph, a change on `silver_transactions` must yield exactly `{gold_daily_txn_summary: 1, gold_risk_exposure: 2, gold_customer_360: 3}`-style hops — assert in `tests/test_impact.py`.
+**Verify:** with the static config graph, a change on `silver_transactions` must yield correct hop counts per `config/tables.yaml`'s actual edges — assert in `tests/test_impact.py`. **v3 correction:** the plan originally illustrated this with a chained example (`gold_daily_txn_summary: 1, gold_risk_exposure: 2, gold_customer_360: 3`), but our actual `static_dependency_map` has all three Gold tables as *direct* children of the relevant Silver tables (no Gold→Gold edges), so a `silver_transactions` change yields all three Gold tables at 1 hop. The multi-hop case is still exercised and verified from `bronze_transactions` (1 hop to Silver, 2 hops to all three Gold tables).
 
 ### 4.5 Idempotent, Retry-Safe Ingestion
 

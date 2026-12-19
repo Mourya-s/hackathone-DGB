@@ -26,7 +26,7 @@ Live tracker for the hackathon build. Update after each work package. Time budge
 | WP1 | Scaffolding + synthetic data + metadata DDL | DONE | See below |
 | WP2 | Medallion happy path (bronze/silver/gold, DQ gates, idempotency) | DONE | See below |
 | WP3 | Fingerprint + change detector + metadata store | DONE | See below |
-| WP4 | Lineage (system tables) + impact/blast radius | NOT STARTED | |
+| WP4 | Lineage (system tables) + impact/blast radius | DONE | See below |
 | WP5 | Risk scoring + narrator (template + pluggable AI) + orchestrator | NOT STARTED | |
 | WP6 | Fault injection + demo notebook + dashboard queries + alert | NOT STARTED | |
 | WP7 | Evidence, docs, rehearsal | NOT STARTED | |
@@ -82,11 +82,29 @@ Same applies to `databricks fs cp` — use `/Volumes/...` paths directly (not `d
   - Second run (no schema change in between): `schema_registry.status` flipped `NEW→OK` for all 9 tables, but `schema_history` stayed at exactly 9 rows — the fast hash-equality path correctly skipped writing a redundant history row. This proves the `NO_CHANGE` short-circuit works against real Unity Catalog schemas, not just the pure unit tests.
   - `column_metadata` spot-checked for `silver_accounts`: all 11 columns present with correct ordinals, types, and audit columns included (for reference) even though excluded from the hash.
 
+### WP4 detail — two distinct lineage entry points, verified live and via unit tests
+
+**Confirmed fact about this workspace**: the hackathon account does not have `USE SCHEMA` on `system.access` (`PERMISSION_DENIED`, confirmed directly — could not even `DESCRIBE TABLE system.access.table_lineage`). This is exactly the risk the plan's own risk register pre-decided a mitigation for (Section 12: "No `system.access` permissions in workspace → Static-config lineage (WP4 fallback) — rehearse both modes"). The fallback is what actually runs live in this workspace today; the system-lineage code path is real, correct, and will activate automatically in a workspace that does grant that permission — it is not stubbed out or faked.
+
+Per [[conversation guidance]] (user asked for a genuinely plug-and-play module, not one hardcoded to our banking tables), WP4 ended up with **two deliberately separate entry points** in `src/schema_guard/lineage.py`:
+
+1. **`discover_edges(spark, table_filter_prefix, static_config_path)`** — for *our own* pre-mapped banking demo tables only. Tries `system.access.table_lineage` first; only falls back to `config/tables.yaml`'s hand-written `static_dependency_map` if system lineage returns nothing. This is the path the demo actually uses.
+2. **`discover_lineage_for_job(spark, job_id)`** (in `lineage.py`, built on `discover_edges_for_job`/`discover_job_tables` in `lineage_sources/system_lineage.py`) — the general-purpose, plug-and-play entry point: give it any Databricks job_id, get back every table that job's runs have touched and the edges between them, with **zero manually-maintained table lists**. If system lineage is unavailable for that job, it returns an explicit `mode='NO_LINEAGE_AVAILABLE'` result rather than silently guessing from a config file that was never written for an arbitrary job — a static YAML fallback only makes sense for tables someone has actually pre-mapped, which an arbitrary job's tables are not.
+
+Every `Edge` always carries `detection_mode` (`SYSTEM_LINEAGE` vs `STATIC_CONFIG`) end to end, through persistence into `dependency_map` and into `audit_log` (`mode_used=...`), so automatically-discovered dependencies are always visibly distinguishable from fallback ones — never hidden in a column nobody looks at.
+
+- Built `src/schema_guard/lineage_sources/system_lineage.py` (primary source + job-scoped discovery), `static_config.py` (fallback, scoped to pre-mapped tables only), `lineage.py` (orchestrator + idempotent MERGE persist), `impact.py` (pure BFS blast radius + severity + impact score, exact weights from plan Section 4.4).
+- **Real bug found and fixed by actually running it**: `persist_edges`'s `spark.createDataFrame(rows)` from `Row` objects raised `CANNOT_DETERMINE_TYPE` when `via_job_id`/`via_task` were all-`None` across a batch (true for every `STATIC_CONFIG` edge) — Spark's type inference needs at least one non-null value per column. Fixed with an explicit `StructType` schema instead of relying on inference.
+- **29 unit tests passing**, including 8 for `impact.py` (BFS hop counts against the actual `config/tables.yaml` graph, severity thresholds, the exact impact-score formula) and 5 for the job-scoped discovery path (mocked `spark.sql`, no cluster needed) proving the no-silent-fallback behavior.
+- **Plan correction**: Section 4.4's verify step illustrated a chained 3-hop example (`gold_daily_txn_summary: 1, gold_risk_exposure: 2, gold_customer_360: 3`) that doesn't match our actual static graph (all three Gold tables are direct 1-hop children of the relevant Silver tables, no Gold→Gold edges). Updated the plan text and asserted the real hop structure instead, plus a genuine multi-hop case from `bronze_transactions` (1 hop to Silver, 2 hops to all three Gold tables).
+- **Live verification performed**: ran `notebooks/04_lineage_impact_test.py` via Jobs API. Confirmed `dependency_map` has all 9 edges with `detection_mode=STATIC_CONFIG, confidence=0.99` (system lineage correctly returned empty first, exactly as expected given the permission gap), and `audit_log` records `mode_used=STATIC_CONFIG, edge_count=9` — the mode distinction is visible in the data, not just in code. Cross-checked the persisted edges against `impact.py`'s pure functions locally: blast radius from `silver_transactions` gives all three Gold tables at 1 hop/HIGH severity, `impact_score=0.65` for a simulated TYPE_CHANGE — matches the unit tests exactly.
+
 ## Blockers / open questions
 
 - None currently blocking. Quarantine/dq_results/audit_log accumulate across re-runs by design (see WP2 known limitation above) — remember to truncate before the final demo rehearsal if the pipeline gets re-run again before then.
 - SQL warehouse auto-stops after 5 min idle; a query right after an idle period returns `PENDING` while it restarts — retry after a short wait rather than treating it as a failure.
+- Confirmed (not just suspected): this workspace account lacks `USE SCHEMA` on `system.access` — the demo's lineage will visibly run in `STATIC_CONFIG` mode. This is a known, pre-mitigated risk per the plan, not a new problem.
 
 ## Next action
 
-Start WP4: Lineage (system.access.table_lineage primary, static config fallback) + impact analysis (BFS blast radius + severity scoring). Verify: dependency_map populated from real system lineage after the happy-path pipeline has run; blast radius matches asserted hops against the static config graph in `config/tables.yaml`.
+Start WP5: Risk scoring (z-score anomaly baseline) + narrator (deterministic template default, pluggable `ModelConfig` for optional AI polish) + `guard.py` orchestrator tying fingerprint→detect→lineage→impact→narrate together end to end. Verify: `guard.run()` produces a populated `impact_reports` row for an injected fault with score in the 0.7–0.9 range the plan targets.
