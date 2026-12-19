@@ -1,0 +1,536 @@
+{
+  "datasets": [
+    {
+      "name": "ds_pipeline_health",
+      "displayName": "Pipeline Health",
+      "query": "SELECT r.table_name, r.status AS schema_status, r.last_checked_ts, COALESCE(dq.dq_pass_rate, 1.0) AS dq_pass_rate_last_run FROM mourya_s.schema_guard.schema_registry r LEFT JOIN (SELECT table_name, AVG(CASE WHEN passed THEN 1.0 ELSE 0.0 END) AS dq_pass_rate FROM mourya_s.schema_guard.dq_results WHERE run_id = (SELECT run_id FROM mourya_s.schema_guard.dq_results ORDER BY checked_ts DESC LIMIT 1) GROUP BY table_name) dq ON dq.table_name = r.table_name ORDER BY r.table_name"
+    },
+    {
+      "name": "ds_schema_timeline",
+      "displayName": "Schema Change Timeline",
+      "query": "SELECT table_name, schema_version, change_type, detected_ts FROM mourya_s.schema_guard.schema_history ORDER BY table_name, schema_version"
+    },
+    {
+      "name": "ds_blast_radius",
+      "displayName": "Impact Blast Radius",
+      "query": "SELECT incident_id, changed_table, priority, impact_score, blast_radius, created_ts FROM mourya_s.schema_guard.impact_reports ORDER BY created_ts DESC"
+    },
+    {
+      "name": "ds_dq_trends",
+      "displayName": "Data Quality Trends",
+      "query": "SELECT run_id, table_name, check_name, passed, failed_rows, checked_ts FROM mourya_s.schema_guard.dq_results ORDER BY checked_ts DESC"
+    },
+    {
+      "name": "ds_quarantine",
+      "displayName": "Quarantine Volume",
+      "query": "SELECT source_table, rejection_reason, check_name, COUNT(*) AS quarantined_rows FROM mourya_s.banking.quarantine GROUP BY source_table, rejection_reason, check_name ORDER BY quarantined_rows DESC"
+    },
+    {
+      "name": "ds_anomaly",
+      "displayName": "Anomaly Scores",
+      "query": "SELECT table_name, anomaly_score, method, scored_ts FROM mourya_s.schema_guard.anomaly_scores ORDER BY scored_ts DESC"
+    },
+    {
+      "name": "ds_incident_feed",
+      "displayName": "Incident Feed",
+      "query": "SELECT incident_id, changed_table, priority, status, LEFT(narrative, 200) AS narrative_preview, created_ts FROM mourya_s.schema_guard.impact_reports ORDER BY created_ts DESC"
+    }
+  ],
+  "pages": [
+    {
+      "name": "page_main",
+      "displayName": "Schema Guard Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "w_pipeline_health",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_pipeline_health",
+                  "fields": [
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "schema_status",
+                      "expression": "`schema_status`"
+                    },
+                    {
+                      "name": "last_checked_ts",
+                      "expression": "`last_checked_ts`"
+                    },
+                    {
+                      "name": "dq_pass_rate_last_run",
+                      "expression": "`dq_pass_rate_last_run`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "schema_status",
+                    "displayName": "Schema Status"
+                  },
+                  {
+                    "fieldName": "last_checked_ts",
+                    "displayName": "Last Checked"
+                  },
+                  {
+                    "fieldName": "dq_pass_rate_last_run",
+                    "displayName": "DQ Pass Rate"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "1. Pipeline Health Overview",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_schema_timeline",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_schema_timeline",
+                  "fields": [
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "schema_version",
+                      "expression": "`schema_version`"
+                    },
+                    {
+                      "name": "change_type",
+                      "expression": "`change_type`"
+                    },
+                    {
+                      "name": "detected_ts",
+                      "expression": "`detected_ts`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "schema_version",
+                    "displayName": "Version"
+                  },
+                  {
+                    "fieldName": "change_type",
+                    "displayName": "Change Type"
+                  },
+                  {
+                    "fieldName": "detected_ts",
+                    "displayName": "Detected"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "2. Schema Change Timeline",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 0,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_blast_radius",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_blast_radius",
+                  "fields": [
+                    {
+                      "name": "incident_id",
+                      "expression": "`incident_id`"
+                    },
+                    {
+                      "name": "changed_table",
+                      "expression": "`changed_table`"
+                    },
+                    {
+                      "name": "priority",
+                      "expression": "`priority`"
+                    },
+                    {
+                      "name": "impact_score",
+                      "expression": "`impact_score`"
+                    },
+                    {
+                      "name": "blast_radius",
+                      "expression": "`blast_radius`"
+                    },
+                    {
+                      "name": "created_ts",
+                      "expression": "`created_ts`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "incident_id",
+                    "displayName": "Incident"
+                  },
+                  {
+                    "fieldName": "changed_table",
+                    "displayName": "Changed Table"
+                  },
+                  {
+                    "fieldName": "priority",
+                    "displayName": "Priority"
+                  },
+                  {
+                    "fieldName": "impact_score",
+                    "displayName": "Impact Score"
+                  },
+                  {
+                    "fieldName": "blast_radius",
+                    "displayName": "Blast Radius (JSON)"
+                  },
+                  {
+                    "fieldName": "created_ts",
+                    "displayName": "Created"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "3. Impact Blast Radius",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_dq_trends",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_dq_trends",
+                  "fields": [
+                    {
+                      "name": "run_id",
+                      "expression": "`run_id`"
+                    },
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "check_name",
+                      "expression": "`check_name`"
+                    },
+                    {
+                      "name": "passed",
+                      "expression": "`passed`"
+                    },
+                    {
+                      "name": "failed_rows",
+                      "expression": "`failed_rows`"
+                    },
+                    {
+                      "name": "checked_ts",
+                      "expression": "`checked_ts`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "check_name",
+                    "displayName": "Check"
+                  },
+                  {
+                    "fieldName": "passed",
+                    "displayName": "Passed"
+                  },
+                  {
+                    "fieldName": "failed_rows",
+                    "displayName": "Failed Rows"
+                  },
+                  {
+                    "fieldName": "checked_ts",
+                    "displayName": "Checked At"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "4. Data Quality Trends",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_quarantine",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_quarantine",
+                  "fields": [
+                    {
+                      "name": "source_table",
+                      "expression": "`source_table`"
+                    },
+                    {
+                      "name": "rejection_reason",
+                      "expression": "`rejection_reason`"
+                    },
+                    {
+                      "name": "check_name",
+                      "expression": "`check_name`"
+                    },
+                    {
+                      "name": "quarantined_rows",
+                      "expression": "`quarantined_rows`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "source_table",
+                  "displayName": "Table"
+                },
+                "y": {
+                  "fieldName": "quarantined_rows",
+                  "displayName": "Quarantined Rows"
+                },
+                "color": {
+                  "fieldName": "rejection_reason",
+                  "displayName": "Reason"
+                }
+              },
+              "frame": {
+                "title": "4b. Quarantine Volume by Table",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 12,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_anomaly",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_anomaly",
+                  "fields": [
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "anomaly_score",
+                      "expression": "`anomaly_score`"
+                    },
+                    {
+                      "name": "method",
+                      "expression": "`method`"
+                    },
+                    {
+                      "name": "scored_ts",
+                      "expression": "`scored_ts`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "anomaly_score",
+                    "displayName": "Anomaly Score"
+                  },
+                  {
+                    "fieldName": "method",
+                    "displayName": "Method"
+                  },
+                  {
+                    "fieldName": "scored_ts",
+                    "displayName": "Scored At"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "5. Anomaly & Risk Scores",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 18,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "w_incident_feed",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_incident_feed",
+                  "fields": [
+                    {
+                      "name": "incident_id",
+                      "expression": "`incident_id`"
+                    },
+                    {
+                      "name": "changed_table",
+                      "expression": "`changed_table`"
+                    },
+                    {
+                      "name": "priority",
+                      "expression": "`priority`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "narrative_preview",
+                      "expression": "`narrative_preview`"
+                    },
+                    {
+                      "name": "created_ts",
+                      "expression": "`created_ts`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "incident_id",
+                    "displayName": "Incident"
+                  },
+                  {
+                    "fieldName": "priority",
+                    "displayName": "Priority"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "Status"
+                  },
+                  {
+                    "fieldName": "narrative_preview",
+                    "displayName": "Narrative"
+                  },
+                  {
+                    "fieldName": "created_ts",
+                    "displayName": "Created"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "6. Incident Feed",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 18,
+            "width": 3,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ]
+}
