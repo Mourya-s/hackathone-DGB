@@ -3,21 +3,21 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hackathon-tool"
+name = "schema-guard"
 version = "0.1.0"
-description = "Hackathon data engineering solution (starter template)"
+description = "DE-068: Data Lineage and Change Impact detection for banking pipelines"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
-# Keep runtime dependencies minimal: every extra package has to install on the
-# Databricks cluster too. Standard library only for now.
+# Runtime deps install on the Databricks serverless cluster too; keep this list
+# minimal and check what's preinstalled before adding anything.
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
 
-[project.scripts]
-hackathon-tool = "hackathon_tool.cli:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

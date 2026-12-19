@@ -24,7 +24,7 @@ Live tracker for the hackathon build. Update after each work package. Time budge
 | # | Package | Status | Notes |
 |---|---------|--------|-------|
 | WP1 | Scaffolding + synthetic data + metadata DDL | DONE | See below |
-| WP2 | Medallion happy path (bronze/silver/gold, DQ gates, idempotency) | NOT STARTED | |
+| WP2 | Medallion happy path (bronze/silver/gold, DQ gates, idempotency) | DONE | See below |
 | WP3 | Fingerprint + change detector + metadata store | NOT STARTED | |
 | WP4 | Lineage (system tables) + impact/blast radius | NOT STARTED | |
 | WP5 | Risk scoring + narrator (template + pluggable AI) + orchestrator | NOT STARTED | |
@@ -51,10 +51,29 @@ MSYS_NO_PATHCONV=1 databricks api post /api/2.0/sql/statements --profile diggiby
 ```
 Same applies to `databricks fs cp` — use `/Volumes/...` paths directly (not `dbfs:/Volumes/...`); the `dbfs:` scheme hits a restricted legacy API for this account.
 
+### WP2 detail — verified live, retry-safety proven by actually re-running
+
+- Built `src/pipelines/bronze_ingest.py` (idempotent `_batch_id = sha256(file+size+day)`, append-only Bronze with mergeSchema), `dq_gates.py` (pure check functions: completeness, uniqueness, validity, reconciliation — persisted to `dq_results` regardless of pass/fail), `silver_transform.py` (dedup + validity + quarantine, never silently dropping rows), `gold_publish.py` (customer_360, daily_txn_summary, risk_exposure; gated on the reconciliation invariant via `QualityGateError`).
+- Built `notebooks/02_pipeline_happy_path.py` orchestrator: Bronze → Silver → Gold with per-step audit_log rows.
+- **Live verification performed** by submitting real Jobs API runs against the workspace (not just code review):
+  - Ran via `databricks jobs submit` (one-time run, no persistent Job object, matching the earlier "no Job required" decision) against notebook paths under `/Users/mourya.s@diggibyte.com/schema_guard/notebooks/`.
+  - Final clean run: `bronze_accounts=503 → silver_accounts=495 + quarantine=8` (3 dup + 5 validity); `bronze_transactions=5000 → silver_transactions=4980 + quarantine=20` (invalid currency); `bronze_partners=200 → silver_partners=200`. All three `check_reconciliation` results `passed=true`.
+  - Gold tables populated: `gold_customer_360=495`, `gold_daily_txn_summary=1513`, `gold_risk_exposure=495`.
+  - **Retry safety proven**: re-ran the full happy path a second time: Bronze/Silver/Gold row counts were identical to the first run (idempotent batch_id skip + overwrite-mode recompute both worked). This directly satisfies the reviewer checklist item "re-run → no duplicates, row counts identical."
+  - `mourya_s.banking.quarantine` is intentionally pure append-only (plan Section 3.1) — re-running the pipeline without truncating it will double-append the same rejected rows. Truncated it twice during debugging to get a clean single-run state for the demo. **Known limitation, accepted on purpose**: do not casually re-run the happy path between the final rehearsal and the live demo without truncating `quarantine` (and `dq_results`/`audit_log` if a clean dashboard view matters) first.
+
+### Bugs found and fixed during WP2 (real, caught by actually running it — not caught by reading the code)
+
+1. **RDD call on serverless**: `df.rdd.isEmpty()` in the quarantine helper raised `RDD_NOT_SUPPORTED` on serverless compute. Fixed to `df.limit(1).count() == 0`.
+2. **Strict date parsing**: `F.to_date()` raised `CANNOT_PARSE_TIMESTAMP` on the deliberately malformed `2026-13-45` test date instead of returning NULL. Fixed to `try_to_date(...)` via `F.expr`.
+3. **Silent loss via dedup** (real violation of the plan's own "no silent loss" rule, Section 0.4 rule 1): duplicate rows dropped by the `row_number()==1` window filter were never counted in Silver or quarantine, breaking the reconciliation invariant (`503 != 495 + 5`). Fixed by quarantining the `_rn > 1` duplicate rows explicitly in all three Silver transforms (accounts, transactions, partners) with `check_name='uniqueness'`.
+4. **Notebook path resolution**: `os.getcwd()` inside a Databricks notebook job does not reflect the workspace file tree the way a local script would assume. Fixed both notebooks to derive the project root from `dbutils.notebook.entry_point...notebookPath()` instead.
+5. **`dbutils.fs.cp("file:...", ...)`** is blocked for this account (`INSUFFICIENT_PERMISSIONS` on the `file:` scheme) — same restriction as the CLI's `dbfs:` scheme issue from WP1. Fixed by having `generate_data.py` write directly to the Volume path (`--out-dir /Volumes/...`) instead of generating locally then copying.
+
 ## Blockers / open questions
 
-- None currently blocking.
+- None currently blocking. Quarantine/dq_results/audit_log accumulate across re-runs by design (see WP2 known limitation above) — remember to truncate before the final demo rehearsal if the pipeline gets re-run again before then.
 
 ## Next action
 
-Start WP2: medallion happy path — `src/pipelines/bronze_ingest.py`, `silver_transform.py`, `gold_publish.py`, DQ gates, quarantine, reconciliation invariant, idempotent batch_id. Verify by running twice and confirming no duplicate rows.
+Start WP3: Fingerprint + change detector + metadata store — `src/schema_guard/fingerprint.py`, `detector.py`, `metadata_store.py`, unit tests. Verify: reorder-insensitive hash test passes; fault scenarios (`txn_id`→`transaction_id`, `fee`→`fee_amount`, decimal precision change) diff correctly.

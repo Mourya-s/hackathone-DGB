@@ -167,32 +167,34 @@ print("All 9 metadata tables verified present.")
 
 # MAGIC %md ## Generate synthetic source data and upload to the Volume
 # MAGIC
-# MAGIC `data/generate_data.py` is synced into this Databricks Repo/Workspace folder alongside
-# MAGIC this notebook (same relative layout as the git repo). Adjust `REPO_ROOT` below only if
-# MAGIC this notebook is run from a different location than the project root's `notebooks/`.
+# MAGIC `data/generate_data.py` is synced into this Databricks Workspace folder alongside this
+# MAGIC notebook, at `<project_root>/data/generate_data.py` relative to this notebook's own
+# MAGIC `<project_root>/notebooks/` location. The notebook's own workspace path (available via
+# MAGIC `dbutils.notebook.entry_point`) is used to derive this reliably, since the driver's
+# MAGIC `os.getcwd()` does not reflect the workspace file tree.
 
 # COMMAND ----------
 
 import os
 import sys
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.getcwd()), ".."))
-# Fallback for Databricks Repos, where the working dir is the repo root itself.
-candidate = os.path.join(REPO_ROOT, "data", "generate_data.py")
-if not os.path.exists(candidate):
-    REPO_ROOT = os.getcwd()
+notebook_path = (
+    dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
+)
+# notebook_path looks like /Users/.../schema_guard/notebooks/01_setup_and_data_gen
+project_root_ws_path = "/Workspace" + os.path.dirname(os.path.dirname(notebook_path))
 
-sys.path.insert(0, os.path.join(REPO_ROOT, "data"))
+sys.path.insert(0, os.path.join(project_root_ws_path, "data"))
 from generate_data import main as generate_main  # noqa: E402
 
-local_out = "/tmp/schema_guard_data"
-sys.argv = ["generate_data.py", "--out-dir", local_out]
+# Generate directly onto the Volume's own filesystem path (a UC Volume is mounted as a
+# normal path for the driver's local filesystem) — avoids dbutils.fs.cp's file: scheme,
+# which this account's permissions do not allow.
+volume_path = f"/Volumes/{CATALOG}/{BANKING_SCHEMA}/source_files"
+sys.argv = ["generate_data.py", "--out-dir", volume_path]
 generate_main()
 
-volume_path = f"/Volumes/{CATALOG}/{BANKING_SCHEMA}/source_files"
-dbutils.fs.cp(f"file:{local_out}", volume_path, recurse=True)
-
-print(f"Source files copied to {volume_path}")
+print(f"Source files written to {volume_path}")
 display(dbutils.fs.ls(volume_path))
 
 # COMMAND ----------
