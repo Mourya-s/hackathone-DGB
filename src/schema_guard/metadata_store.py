@@ -8,10 +8,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from schema_guard.config import fqn
 from schema_guard.detector import ColumnChange, change_summary
-
-CATALOG = "mourya_s"
-GUARD_SCHEMA = "schema_guard"
 
 
 def _now_iso() -> str:
@@ -23,7 +21,7 @@ def next_schema_version(spark, table_name: str) -> int:
         spark.sql(
             f"""
             SELECT max(schema_version) AS v
-            FROM {CATALOG}.{GUARD_SCHEMA}.schema_history
+            FROM {fqn('schema_history')}
             WHERE table_name = '{table_name}'
             """
         )
@@ -36,7 +34,7 @@ def record_schema_registry(spark, table_name: str, schema_hash: str, status: str
     """Idempotent MERGE on table_name."""
     spark.sql(
         f"""
-        MERGE INTO {CATALOG}.{GUARD_SCHEMA}.schema_registry AS target
+        MERGE INTO {fqn('schema_registry')} AS target
         USING (SELECT '{table_name}' AS table_name, '{schema_hash}' AS schema_hash,
                       current_timestamp() AS last_checked_ts, '{status}' AS status) AS source
         ON target.table_name = source.table_name
@@ -82,7 +80,7 @@ def record_schema_history(
 
     spark.sql(
         f"""
-        MERGE INTO {CATALOG}.{GUARD_SCHEMA}.schema_history AS target
+        MERGE INTO {fqn('schema_history')} AS target
         USING (SELECT '{table_name}' AS table_name, {schema_version} AS schema_version,
                       '{schema_hash}' AS schema_hash, '{schema_json_escaped}' AS schema_json,
                       '{change_type}' AS change_type, '{change_detail_escaped}' AS change_detail,
@@ -117,7 +115,7 @@ def record_column_metadata(spark, table_name: str, schema_version: int, schema_d
     df.createOrReplaceTempView("_column_metadata_staging")
     spark.sql(
         f"""
-        MERGE INTO {CATALOG}.{GUARD_SCHEMA}.column_metadata AS target
+        MERGE INTO {fqn('column_metadata')} AS target
         USING _column_metadata_staging AS source
         ON target.table_name = source.table_name
            AND target.schema_version = source.schema_version
@@ -134,7 +132,7 @@ def get_last_schema(spark, table_name: str) -> dict | None:
         spark.sql(
             f"""
             SELECT schema_json
-            FROM {CATALOG}.{GUARD_SCHEMA}.schema_history
+            FROM {fqn('schema_history')}
             WHERE table_name = '{table_name}'
             ORDER BY schema_version DESC
             LIMIT 1

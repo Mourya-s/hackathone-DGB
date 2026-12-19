@@ -17,14 +17,11 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 
 from schema_guard.anomaly import AnomalyFeatures, compute_features, priority, risk_score, zscore_anomaly_score
+from schema_guard.config import fqn, get_catalog, get_guard_schema
 from schema_guard.impact import blast_radius_with_severity, change_type_weight, impact_score
 from schema_guard.lineage import discover_edges, discover_lineage_for_job, load_edges_from_dependency_map, persist_edges
 from schema_guard.narrator import IncidentCard, ModelConfig, narrate
 from schema_guard.scan import scan_table
-
-CATALOG = "mourya_s"
-GUARD_SCHEMA = "schema_guard"
-BANKING_SCHEMA = "banking"
 
 
 def _now_iso() -> str:
@@ -41,7 +38,7 @@ def _history_features(spark, table_name: str, run_id: str) -> list[AnomalyFeatur
     rows = spark.sql(
         f"""
         SELECT change_detail
-        FROM {CATALOG}.{GUARD_SCHEMA}.schema_history
+        FROM {fqn('schema_history')}
         WHERE table_name = '{table_name}'
           AND run_id != '{run_id}'
           AND detected_ts >= current_timestamp() - INTERVAL 30 DAYS
@@ -79,7 +76,7 @@ def _persist_impact_report(spark, card: IncidentCard, narrative: str, recommende
 
     spark.sql(
         f"""
-        MERGE INTO {CATALOG}.{GUARD_SCHEMA}.impact_reports AS target
+        MERGE INTO {fqn('impact_reports')} AS target
         USING (SELECT '{card.incident_id}' AS incident_id) AS source
         ON target.incident_id = source.incident_id
         WHEN NOT MATCHED THEN INSERT (
@@ -99,7 +96,7 @@ def _audit(spark, run_id: str, action: str, obj: str, outcome: str, detail: str)
     detail_escaped = detail.replace("'", "''")
     spark.sql(
         f"""
-        INSERT INTO {CATALOG}.{GUARD_SCHEMA}.audit_log
+        INSERT INTO {fqn('audit_log')}
         VALUES ('{run_id}', current_timestamp(), 'framework', '{action}', '{obj}', '{outcome}', '{detail_escaped}')
         """
     )
@@ -186,7 +183,7 @@ def run(
 
     spark.sql(
         f"""
-        INSERT INTO {CATALOG}.{GUARD_SCHEMA}.anomaly_scores
+        INSERT INTO {fqn('anomaly_scores')}
         VALUES ('{table_name}', '{run_id}', '{json.dumps(asdict(current_features))}', {anomaly}, 'ZSCORE', current_timestamp())
         """
     )

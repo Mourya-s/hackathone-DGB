@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from schema_guard.config import fqn
 from schema_guard.lineage_sources.static_config import discover_edges_static_config
 from schema_guard.lineage_sources.system_lineage import (
     Edge,
@@ -37,9 +38,6 @@ from schema_guard.lineage_sources.system_lineage import (
     discover_edges_system_lineage,
     discover_job_tables,
 )
-
-CATALOG = "mourya_s"
-GUARD_SCHEMA = "schema_guard"
 
 
 @dataclass
@@ -106,7 +104,7 @@ def persist_edges(spark, edges: list[Edge]) -> None:
     df.createOrReplaceTempView("_dependency_map_staging")
     spark.sql(
         f"""
-        MERGE INTO {CATALOG}.{GUARD_SCHEMA}.dependency_map AS target
+        MERGE INTO {fqn('dependency_map')} AS target
         USING (
             SELECT *, current_timestamp() AS now_ts FROM _dependency_map_staging
         ) AS source
@@ -133,7 +131,7 @@ def load_edges_from_dependency_map(spark) -> list[Edge]:
     """Read back the persisted dependency_map (used by impact.py for BFS)."""
     rows = spark.sql(
         f"SELECT source_table, target_table, via_job_id, via_task, detection_mode, confidence "
-        f"FROM {CATALOG}.{GUARD_SCHEMA}.dependency_map"
+        f"FROM {fqn('dependency_map')}"
     ).collect()
     return [
         Edge(
